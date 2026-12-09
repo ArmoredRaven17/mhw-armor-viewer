@@ -22,5 +22,5 @@ dev/publish.log
 docs/tex/
 docs/models/
 
-# the weapon textures (0.7 GB), with docs/models/wp: written by scripts/build_viewer.py --weapons-only
+# the weapon textures (1.25 GB), with docs/models/wp: written by scripts/build_viewer.py --weapons-only
 docs/wtex/

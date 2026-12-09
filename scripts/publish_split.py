@@ -24,11 +24,18 @@ first publish pushed the main site while sites 4-7 were still uploading, and the
 could not be decoded" until they were up. A deploy can also fail on GitHub's side with the files uploaded ("No
 artifacts named github-pages were found"): `verify` starts it again.
 
+ADDING BEFORE REMOVING: `push` never deletes a file from a site; a file the build dropped, or a unit that moved to
+another site, stays where it was, so the page that is live now keeps finding everything while the new one goes up.
+The full order of a republish: `push` (asset sites, verified) -> push the viewer's repo -> open the live page ->
+`prune` (removes the stale files). A site that grows over BUDGET has its last units moved to a site with room (plan).
+
 usage (from the viewer folder):
   python scripts/publish_split.py plan     assign units to sites, write docs/asset-sites.json, print the sizes
   python scripts/publish_split.py stage    plan, then build each site's repo under STAGE (hard links) and commit
   python scripts/publish_split.py push     stage, then create missing GitHub repos (public), turn Pages on (GitHub
                                            Actions), push, and verify. Needs `gh` logged in.
+  python scripts/publish_split.py prune    stage with the files no unit names any more removed, push, verify: run it
+                                           only AFTER the main site that no longer names them is live
   python scripts/publish_split.py verify   wait for every asset site's deploy (starting a failed one again) and fetch
                                            one file of every unit; exits 1 unless all of it is live
 """
@@ -146,6 +153,18 @@ def plan():
             sites[n], used[n] = [], 0
         sites[n].append(k)
         used[n] += sz[k]
+    for n in sorted(sites):                           # a site grown over BUDGET: its last units move to a site with room
+        sites[n].sort()
+        while used[n] > BUDGET and len(sites[n]) > 1:
+            k = sites[n].pop()
+            used[n] -= sz[k]
+            m = next((m for m in sorted(sites) if m != n and used[m] + sz[k] <= PACK), None)
+            if m is None:
+                m = max(sites) + 1
+                sites[m], used[m] = [], 0
+            sites[m].append(k)
+            used[m] += sz[k]
+            print('moved %s: site %d -> site %d' % (k, n, m))
     for n in sorted(sites):
         sites[n].sort()
         print('site %d: %4.0f MB%s  %s' % (n, used[n] / 1e6, '  OVER BUDGET' if used[n] > BUDGET else '',
@@ -175,10 +194,10 @@ def git(cwd, *args, check=True):
     return subprocess.run(['git', *args], cwd=cwd, check=check, capture_output=True, text=True).stdout.strip()
 
 
-def sync(root, files):
-    """root holds exactly `files` (paths under docs/) under the RULES folders: hard links (copies across drives), stale
-    files removed."""
-    for folder in RULES:
+def sync(root, files, prune):
+    """root holds `files` (paths under docs/) under the RULES folders: hard links (copies across drives); with `prune`,
+    nothing else (see ADDING BEFORE REMOVING)."""
+    for folder in (RULES if prune else ()):
         d = os.path.join(root, folder)
         for r, _, fs in os.walk(d):
             for f in fs:
@@ -213,7 +232,12 @@ def site_readme(n, us):
             % (TITLE, n, APP, MAIN_URL, ', '.join('`%s`' % u for u in us), OWNER, MAIN, GAME_NOTICE, AI_USE))
 
 
-def stage(sites):
+def staged_size(root):
+    return sum(os.path.getsize(os.path.join(r, f)) for folder in RULES
+               for r, _, fs in os.walk(os.path.join(root, folder)) for f in fs)
+
+
+def stage(sites, prune=False):
     name = git(GIT_IDENTITY_FROM, 'config', 'user.name')
     email = git(GIT_IDENTITY_FROM, 'config', 'user.email')
     os.makedirs(STAGE, exist_ok=True)
@@ -225,7 +249,10 @@ def stage(sites):
         git(root, 'config', 'user.name', name)
         git(root, 'config', 'user.email', email)
         git(root, 'config', 'core.autocrlf', 'false')
-        made = sync(root, site['files'])
+        made = sync(root, site['files'], prune)
+        held = staged_size(root)
+        if held > 1e9:
+            sys.exit('site %s would hold %.0f MB with the stale files kept: push the main site, then prune' % (n, held / 1e6))
         files = {
             'README.md': site_readme(int(n), site['units']),
             '.nojekyll': '',
@@ -243,7 +270,7 @@ def stage(sites):
         if git(root, 'status', '--porcelain'):
             git(root, 'commit', '-q', '-m', 'Assets for the %s: %s\n\nCo-Authored-By: Claude Opus 5.5 '
                 '<noreply@anthropic.com>' % (APP, ', '.join(site['units'])))
-            print('site %s: %d files linked, committed' % (n, made), flush=True)
+            print('site %s: %d files linked, %.0f MB held, committed' % (n, made, held / 1e6), flush=True)
         else:
             print('site %s: no change' % n, flush=True)
 
@@ -360,9 +387,9 @@ def allow_branch(full):
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else 'plan'
     d = plan()
-    if cmd in ('stage', 'push'):
-        stage(d)
-    if cmd == 'push':
+    if cmd in ('stage', 'push', 'prune'):
+        stage(d, prune=cmd == 'prune')
+    if cmd in ('push', 'prune'):
         push(d)
-    if cmd in ('push', 'verify'):
+    if cmd in ('push', 'prune', 'verify'):
         verify(d)

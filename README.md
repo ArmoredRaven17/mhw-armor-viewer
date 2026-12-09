@@ -33,9 +33,9 @@ green), colored the way the game's armor shader colors them, starting from the g
 piece's A, a beta piece's B), not read from the game's code. The Dye mask tick shows where each worn piece's pigment lands in magenta and greys out everything else.
 
 Weapons (2026-12-08): the game's own models for all 14 weapon types, listed by rarity under the game's names
-(`common\equip\*.wp_dat`). Only the unique designs are listed, once each: a weapon the game draws from a shared base
-model (with or without monster parts added) is left out, and a model several named weapons share is one entry under
-its final (highest rarity) name, with the earlier ones in its tooltip. Where a weapon sits is the game's own rule, with no per-weapon adjustment in this app:
+(`common\equip\*.wp_dat`). Each distinct weapon model is listed once (a model of its own, or a base model with or
+without monster parts added): a model several named weapons share is one entry under its final (highest rarity) name,
+with the earlier ones in its tooltip. Where a weapon sits is the game's own rule, with no per-weapon adjustment in this app:
 a hunter motion carries a code on each hand that says which part of the weapon that hand holds, and a part no hand
 holds is sheathed on the joint and at the offset of its type's carry record plus its model's own adjustment (`.evwp`).
 Carry: Drawn plays a Stance (a motion of that weapon type's own list); Sheathed, or picking a Pose, puts it away.

@@ -753,9 +753,9 @@ WEAPONS_ABOUT = {
                'type (armor.json poses), name = the game\'s (cm_equip_eng.gmd WP_*), folder / second = the model folder '
                'and the second part\'s file prefix (READ from the exe), carry = the sheathed place of the main and the '
                'second part {joint (a hunter bone id), rot (degrees), pos (cm), scale} (READ from the exe)',
-    'weapons': 'per class name, ONLY the weapons with a model of their own (the table\'s unique-model number; the ones '
-               'drawn from a shared base model, with or without a parts model, are left out), ONE entry a model (Raven, '
-               '2026-12-08: "For weapons, I want only unique modes" = unique designs, once each; "Use final name"): the '
+    'weapons': 'per class name, every distinct model ONCE -- a unique model, a base model alone, or a base model '
+               'with a parts model (Raven, 2026-12-08: "For weapons, I want only unique modes", "Use final name"; the '
+               'base + parts designs were left out at first and put back: "We may have filtered too heavily"): the '
                'model\'s LAST named record by rarity then the game\'s order number (its final upgrade), and the entries '
                'in that same order: id = the record index, name, rar (INFERRED field), model = its key in `models`, '
                'also = the earlier records that draw the same model, as "Name (R#)" (absent = none)',
@@ -827,7 +827,9 @@ def read_forms(cls, type_no, second):
     return out
 
 
-UNIQUE_ONLY = True     # the Weapon list: only models of their own, one entry a model (WEAPONS_ABOUT weapons)
+UNIQUE_ONLY = False    # True: only records with a unique-model number (turned off 2026-12-08: it dropped the base +
+                       # parts designs, Nergigante's and Kulve Taroth's among them -- Raven: "We may have filtered too heavily")
+ONE_PER_MODEL = True   # the Weapon list: one entry a model (a base + parts pair is one model), under its final name
 
 
 def build_weapons(cap, jobs_n):
@@ -922,7 +924,7 @@ def build_weapons(cap, jobs_n):
         for x in rows:
             del x['order']
         named = len(rows)
-        if UNIQUE_ONLY:                      # one entry a model: its LAST record, the earlier ones named in `also`
+        if ONE_PER_MODEL:                    # one entry a model: its LAST record, the earlier ones named in `also`
             last = {}
             for x in reversed(rows):
                 if x['model'] in last:
