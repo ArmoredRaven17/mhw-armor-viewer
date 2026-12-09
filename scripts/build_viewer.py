@@ -11,6 +11,11 @@ r"""Build the MHW Armor Viewer's data from the converted game files.
     python scripts/build_viewer.py --helms-only # only that rule: docs/helms and armor.json `helms`
     python ..\tools\pkg.py extract "Assets/default_tex/skin_BM.tex" "common/face_edit/*"
     python scripts/build_viewer.py --colors-only # only the hunter's colours: docs/ui/skin_BM.png, armor.json `colors`
+    python ..\tools\pkg.py extract "ui/chara_make/tex/thumb_paint*" "npc/*/mod/*.cmp"
+    python scripts/build_viewer.py --makeup-only # only the creator's Makeup: docs/ui/paint_*, armor.json `makeup`
+    python ..\tools\convert_weapon.py           # raw\wp\ -> ..\conv\weapon\
+    python ..\tools\weapon_carry.py             # the exe's per-type carry records -> ..\conv\weapon\carry.json
+    python scripts/build_viewer.py --weapons-only # only the weapons: docs/weapons.json, docs/models/wp, docs/wtex
 
 Reads  ..\conv\armor\  <g>\plNNN_VVVV\<slot>.glb, <g>\face\faceNNN\*.glb, hair\hairNNN\*.glb, manifest.json, tex\*.png
        ..\raw\common\equip\armor.am_dat         the game's armour table (layout below)
@@ -26,6 +31,11 @@ Writes docs/:
                     ..\conv\player\, tools\convert_player_anim.py), listed in armor.json `poses`
   helms/<piece key>.json   a hair-showing helm's reshaping of each hairstyle (armor.json `helms`[key].fit)
   ui/skin_BM.png    the game's skin tone map (Assets\default_tex\skin_BM.tex, lossless), listed in armor.json `colors`
+  ui/paint_<g>_rgb.png, ui/paint_<g>_a.png, ui/paint_thumb_<g>.webp   the face's paint map (its colour channels and its
+                    alpha, apart, lossless) and the creator's Makeup thumbnails, listed in armor.json `makeup`
+  weapons.json      the weapon classes, every weapon of the game's tables and the models they draw (build_weapons)
+  models/wp/<cls>/<stem>.glb, wtex/<md5[:16]>.webp   the weapon models and their textures (their own folder, so the
+                    armour build's clean-up of docs/tex never touches them)
 
 THE ARMOUR TABLE, armor.am_dat (2026-12-05). Header 10 bytes: u8[4] 01 10 09 18, u16 0x5F, u32 record count (READ: the
 count times 60 plus 10 is the file size). Records of 60 bytes; the fields this build uses, each INFERRED by fitting the
@@ -105,10 +115,11 @@ def read_table():
 def webp(job):
     """(png path, kind, max side) -> (pooled name, w, h, bytes). The Monster Viewer's rule: albedo lossy q90 with
     exact=True (the RGB under alpha 0 is kept), normal lossless; over `max` downsized (Lanczos)."""
-    src, kind, cap = job
+    src, kind, cap = job[:3]
+    sub = job[3] if len(job) > 3 else 'tex'       # the pooled folder (the weapons keep their own: 'wtex')
     raw = open(src, 'rb').read()
     h = hashlib.md5(raw + ('|%s|%d' % (kind, cap)).encode()).hexdigest()[:16]
-    name = 'tex/%s.webp' % h
+    name = '%s/%s.webp' % (sub, h)
     out = os.path.join(DOCS, name)
     im = Image.open(io.BytesIO(raw))
     w0, h0 = im.size
@@ -406,6 +417,8 @@ def build_poses():
     for l in am['lists']:
         packs.append({'id': l['stem'], 'label': l['stem'], 'file': ship(l['glb'], l['stem'] + '.glb'),
                       'clips': [{'clip': c['clip'], 'dur': c['dur'], 'loop': c['loop'], 'body': c['body']} for c in l['clips']]})
+        if 'weapon' in l:
+            packs[-1]['weapon'] = l['weapon']
     keep = set(os.path.basename(x['file']) for x in packs) | set(os.path.basename(r) for r in rigs.values())
     for f in os.listdir(out):
         if f not in keep:
@@ -418,7 +431,10 @@ def build_poses():
 POSES_ABOUT = ("the hunter's motions (hm\\common\\mot, tools\\convert_player_anim.py): per gender, one pack per motion "
                "list -- id / label = the list's file name, file = its clips (one glTF animation per motion, named by its "
                "slot), rig = the gender's rig the clips bind to by bone id, clips = {clip, dur, loop (READ: the motion's "
-               "loop frame >= 0), body (how many of the 22 body bones it rotates)}. 60 frames a second, INFERRED.")
+               "loop frame >= 0), body (how many of the 22 body bones it rotates)}. 60 frames a second, INFERRED. A pack "
+               "with `weapon`: NN is hm\\wp\\wpNN's list, the hunter's motions with weapon type NN (the Weapon panel's "
+               "Stances, not Poses). Every clip may drive the rig's nodes attach30 / attach47: their scale y is the "
+               "game's attach code for the hand joints 30 / 47 (1 nothing, 2 the main weapon part, 3 the second, 4 both).")
 
 
 # ---- WHAT A WORN HELM DOES TO THE FACE AND THE HAIR: <helm>.evhl, beside every helm model (2026-12-06) ----
@@ -611,6 +627,349 @@ def build_colors():
     return {'skin': {'map': 'ui/skin_BM.png', 'uv': [0.5, 0.5], 'ref': refs}, 'presets': presets, 'first': first}
 
 
+MAKEUP_ABOUT = (
+    "the character creator's Makeup 1 / 2 / 3 as the game draws it (2026-12-08). READ, the PL_EditFace_Mt pixel shader "
+    "(ShaderPackage.sdf, CBMhMaterialPLEditFaceLocal): three paint layers A, B, C drawn in that order over the skin tone "
+    "and the eyebrows, each from the material's tFacePaintMap (map: its colour channels and its alpha shipped apart, "
+    "lossless) on the mesh's SECOND UV set: uv' = (uv2 + offset.zw - 0.5) x (offset.xy + 1) x 2 + 0.5, drawn where 0 <= "
+    "uv' < 1; the map is rc = 6 x 6 cells, a number n reads cell (n % 6, n / 6 % 6) and channel n / 36 (0 alpha, 1 red, "
+    "2 green, 3 blue); colour = lerp(colour, fPaintColor.rgb x shade, mask x fPaintColor.a), the colour NOT squared; "
+    "with bPaintNormal / bPaintShade the cell's red and green are a normal added to the face's and its blue the shade; "
+    "roughness and metal are lerped to fPaintRoughness / fPaintMetal the same way; the glow is fPaintColor.rgb x "
+    "fPaintEmitIntensity^3 x fPaintEmitIntensityMultiply (100) x sat((mask - 0.1) / 0.9) x fPaintColor.a^3, each layer "
+    "lerped over the one below. READ, the exe (work\\exe\\image.bin; the function at 0x141cdd57d that fills the "
+    "material from the appearance): num[type] = the paint map number of a Type, the table at 0x143334820 (46 pairs "
+    "index, number; read through 0x141679970); bPaintNormal = bPaintShade = 1 <= number <= 22 (normal; 0x141679990); "
+    "the appearance holds three 36-byte blocks (colour RGBA bytes / 255, f32 position X, Y = offset.zw, f32 size X, Y = "
+    "offset.xy, f32 roughness, f32 metal, f32 glow, i32 Type) and its FIRST block fills layer B, its SECOND layer A, "
+    "its THIRD layer C; a Type of 0 draws nothing. READ, common\\face_edit\\face_edit_num.fpn: count byte 10 = 45 "
+    "Types (0 = none) and, from byte 46, a float pair a Type = pos, where the creator puts it (205 of the 280 makeups "
+    "in the game's presets and NPCs sit exactly there). thumbs = ui\\chara_make\\tex\\thumb_paint00_ID / 01_ID, "
+    "the creator's own picture of each Type, cols x rows, Type t at cell (t % cols, t / cols). first = the three Makeups "
+    "of the creator's first preset a gender (stage\\st407\\common\\preset\\preset_<female|male>_1.cmp; blocks at "
+    "0x06, 0x2A, 0x4E), in MENU order; size = the smallest and largest size any preset or NPC file holds. INFERRED: "
+    "Makeup 1 = layer C (the file's third block), Makeup 2 = layer A (its second), Makeup 3 = layer B (its first), from "
+    "the creator's own guide lines ('Upper Layer', 'Lower Layer', 'Middle Layer') and the draw order; thumb_paint00 is "
+    "the male sheet and 01 the female (by the faces in them); the .cmp is the appearance at an offset of -0x8A (its eye "
+    "and eyebrow colours land on the fields the same function reads).")
+
+
+def build_makeup():
+    """The character creator's Makeup -> armor.json `makeup` (MAKEUP_ABOUT) and docs/ui/paint_*."""
+    import glob
+    import tex
+    ui = os.path.join(DOCS, 'ui')
+    os.makedirs(ui, exist_ok=True)
+    # a Type's paint map number: the exe's own table (the decrypted image, laid out by RVA)
+    with open(os.path.join(EXTRACT, 'work', 'exe', 'image.bin'), 'rb') as f:
+        f.seek(0x3334820)
+        t = struct.unpack('<92I', f.read(368))
+    assert [t[2 * i] for i in range(46)] == list(range(46)) and t[1] == 0 and t[91] == 0, t
+    fpn = open(os.path.join(RAW, 'common', 'face_edit', 'face_edit_num.fpn'), 'rb').read()
+    assert fpn[:4] == b'fpn' + bytes(1) and len(fpn) == 46 + 144 * 8, len(fpn)
+    count = fpn[8 + 10]
+    assert count == fpn[8 + 15 + 10] == 45, (count, fpn[8 + 15 + 10])
+    num = [t[2 * i + 1] for i in range(count)]
+    assert num[0] == 0 and len(set(num)) == count and max(num) < 144, num
+    fl = struct.unpack_from('<288f', fpn, 46)
+    pos = [[round(fl[2 * i], 6), round(fl[2 * i + 1], 6)] for i in range(count)]
+    assert pos[0] == [0, 0] and not any(fl[2 * count:]), 'the fpn pairs are not one a Type'
+    out = {'rc': [6, 6], 'num': num, 'pos': pos, 'normal': [1, 22], 'map': {}, 'thumbs': {'cols': 5, 'rows': 10}}
+    for g, sheet in (('f', 'thumb_paint01_ID'), ('m', 'thumb_paint00_ID')):
+        man = json.load(open(os.path.join(CONV, g, 'face', 'face000', 'manifest.json'), encoding='utf-8'))
+        mats = man['models']['%s_face000' % g]['materials']
+        bound = [m['bound']['tFacePaintMap'] for m in mats.values() if m.get('type') == 'PL_EditFace_Mt' or 'tFacePaintMap' in m.get('bound', {})]
+        assert len(bound) == 1, bound
+        im, _ = tex.decode(os.path.join(RAW, bound[0].replace('\\', os.sep) + '.tex'))
+        a = np.asarray(im.convert('RGBA'))
+        assert a.shape[0] == a.shape[1] and a.shape[0] % 6 == 0 or a.shape[0] == 2048, a.shape
+        # every Type's cell holds a design in its channel, and nothing else of the map does
+        side = a.shape[0] / 6.0
+        for ty, n in enumerate(num):
+            ch, k = (3, 0, 1, 2)[n // 36], n % 36
+            cell = a[int(round(k // 6 * side)):int(round((k // 6 + 1) * side)), int(round(k % 6 * side)):int(round((k % 6 + 1) * side)), ch]
+            assert (int(cell.max()) - int(cell.min()) > 100) == (ty > 0), (g, ty, n, int(cell.min()), int(cell.max()))
+        Image.fromarray(a[..., :3]).save(os.path.join(ui, 'paint_%s_rgb.png' % g), optimize=True)
+        Image.fromarray(a[..., 3]).save(os.path.join(ui, 'paint_%s_a.png' % g), optimize=True)
+        out['map'][g] = {'rgb': 'ui/paint_%s_rgb.png' % g, 'a': 'ui/paint_%s_a.png' % g}
+        th, _ = tex.decode(os.path.join(RAW, 'ui', 'chara_make', 'tex', sheet + '.tex'))
+        assert th.size == (512, 1024), th.size
+        th.convert('RGBA').save(os.path.join(ui, 'paint_thumb_%s.webp' % g), 'WEBP', quality=92, method=6)
+        out['thumbs'][g] = 'ui/paint_thumb_%s.webp' % g
+
+    def blocks(c):
+        """the three makeup blocks of an appearance file, in FILE order"""
+        r = []
+        for o in (0x06, 0x2A, 0x4E):
+            x, y, sx, sy, ro, me, lu = struct.unpack_from('<7f', c, o + 4)
+            ty = struct.unpack_from('<i', c, o + 32)[0]
+            r.append({'t': ty, 'c': '#%02x%02x%02x' % tuple(c[o:o + 3]), 'a': round(c[o + 3] / 255, 4), 'x': round(x, 5), 'y': round(y, 5),
+                      'sx': round(sx, 5), 'sy': round(sy, 5), 'r': round(ro, 4), 'm': round(me, 4), 'l': round(lu, 4)})
+        return r
+    out['first'] = {}
+    for g, word in (('f', 'female'), ('m', 'male')):
+        c = open(os.path.join(RAW, 'stage', 'st407', 'common', 'preset', 'preset_%s_1.cmp' % word), 'rb').read()
+        assert len(c) == 170
+        b = blocks(c)
+        assert all(0 <= m['t'] < count for m in b), b
+        out['first'][g] = [b[2], b[1], b[0]]            # menu order: Makeup 1 = layer C, Makeup 2 = layer A, Makeup 3 = layer B
+    sizes, n = [], 0
+    for p in glob.glob(os.path.join(RAW, 'stage', 'st407', 'common', 'preset', '*.cmp')) + glob.glob(os.path.join(RAW, 'npc', '*', 'mod', '*.cmp')):
+        c = open(p, 'rb').read()
+        if len(c) != 170:
+            continue
+        for m in blocks(c):
+            if m['t']:
+                assert 0 < m['t'] < count, (p, m)
+                sizes += [m['sx'], m['sy']]
+                n += 1
+    out['size'] = [min(sizes), max(sizes)]
+    print('makeup: %d types, map numbers %s; %d makeups in the presets and NPCs, sizes %s; first %s' % (
+        count, num, n, out['size'], {g: [m['t'] for m in v] for g, v in out['first'].items()}))
+    return out
+
+
+# ---- THE WEAPONS (2026-12-08; MHW-Extract CLAUDE.md WEAPONS has the whole reading) ----
+# THE TABLES, common\equip\<table>.wp_dat (melee, 66-byte records) / .wp_dat_g (gunner, 69): 10-byte header (u8[4]
+# 01 10 09 18, u16, u32 record count). The fields this build uses:
+#   +0   u32  the record's index
+#   +6   u16  the UNIQUE model number: wp\<cls>\<cls>NNN (0xFFFF: none)
+#   +8   u16  the BASE model number: wp\<cls>\bs_<cls>NNN (0xFFFF: none)
+#   +10  u16  the PARTS model number: wp\<cls>\parts\op_<cls>NNN, drawn with the base model (0xFFFF: none)
+#   +20 (melee) / +24 (gunner)  u8  rarity - 1 (INFERRED from the lines: Buster Sword I 0, II 1, III 2 ...)
+#   +56 / +59 u16  the game's order number   +58 / +61 u16  the name's string index in <table>_eng.gmd
+# The model fields are READ against the folders (every named record's numbers name folders that exist); the name
+# field is READ against the text (Buster Sword I = l_sword record 7). The class names are cm_equip_eng.gmd's WP_*.
+# (type number, the exe's folder name is carry.json's, the table)
+WP_TABLES = ['l_sword', 'sword', 'w_sword', 'tachi', 'hammer', 'whistle', 'lance', 'g_lance', 's_axe', 'c_axe', 'rod',
+             'bow', 'hbg', 'lbg']
+WP_LABEL = {'hbg': 'WP_H_BOWGUN', 'lbg': 'WP_L_BOWGUN'}
+WCONV = os.path.join(EXTRACT, 'conv', 'weapon')
+WTEX = os.path.join(DOCS, 'wtex')
+WEAPONS_ABOUT = {
+    'source': 'MH World (PC) game files: common\\equip\\*.wp_dat / *.wp_dat_g, common\\text, wp\\ (MHW-Extract\\tools '
+              'convert_weapon.py), and the exe\'s per-weapon-type records (tools\\weapon_carry.py)',
+    'classes': 'the 14 weapon types in the game\'s own numbering: type, key / list = the hunter\'s motion list with that '
+               'type (armor.json poses), name = the game\'s (cm_equip_eng.gmd WP_*), folder / second = the model folder '
+               'and the second part\'s file prefix (READ from the exe), carry = the sheathed place of the main and the '
+               'second part {joint (a hunter bone id), rot (degrees), pos (cm), scale} (READ from the exe)',
+    'weapons': 'per class name, ONLY the weapons with a model of their own (the table\'s unique-model number; the ones '
+               'drawn from a shared base model, with or without a parts model, are left out), ONE entry a model (Raven, '
+               '2026-12-08: "For weapons, I want only unique modes" = unique designs, once each; "Use final name"): the '
+               'model\'s LAST named record by rarity then the game\'s order number (its final upgrade), and the entries '
+               'in that same order: id = the record index, name, rar (INFERRED field), model = its key in `models`, '
+               'also = the earlier records that draw the same model, as "Name (R#)" (absent = none)',
+    'models': 'main / second = the piece keys drawn for the main and the second part (a base model and its parts model '
+              'are two pieces in one place; INFERRED that they share one model space), t3 = each part\'s own evwp '
+              'adjustment of the carry (added to the class record; absent = zero), mot = the number of its own motion list',
+    'pieces': 'every weapon model: glb, triangle count, joints = each skin joint\'s MOD3 bone id (the WEAPON\'s own ids)',
+    'forms': 'the weapon\'s OWN two held poses, per motion list of its own (wp\\<cls>\\mot\\wgNN[second]_MM; a model\'s '
+             '`form` / `form2` name the main and the second part\'s list): s = the list\'s motion 0, d = its motion 1, each '
+             '{bone id (the weapon\'s): {p: local position (m), r: local rotation (x, y, z, w), s: scale}}. INFERRED '
+             'from the lists (every list\'s motion 2 runs from pose 0 to pose 1 and motion 3 back, and pose 0 is the bow '
+             'folded, the Long Sword pushed home in its scabbard): s is the part put away, d the part in the hand. '
+             'Which hunter motion plays which of a list\'s other motions is not read: they are not shipped.',
+    'placement': 'READ from the exe (0x14210b8f0): a part whose attach code is on a hand joint (the playing motion\'s '
+                 'attach30 / attach47) takes that joint\'s matrix, axes normalised, with no offset; otherwise it is '
+                 'sheathed: Joint(axes normalised) . T(pos) . Rz.Ry.Rx(rot) . S(scale) with carry + t3',
+}
+
+
+def read_weapon_table(table):
+    gun = table in ('bow', 'hbg', 'lbg')
+    d = open(os.path.join(RAW, 'common', 'equip', table + ('.wp_dat_g' if gun else '.wp_dat')), 'rb').read()
+    n = struct.unpack_from('<I', d, 6)[0]
+    rs = 69 if gun else 66
+    assert len(d) == 10 + rs * n, table + ': size'
+    _, _, strings = gmd.read(os.path.join(RAW, 'common', 'text', 'steam', table + '_eng.gmd'))
+    name_at, rar_at, order_at = (61, 24, 59) if gun else (58, 20, 56)
+    out = []
+    for i in range(n):
+        o = 10 + rs * i
+        uniq, base, parts = struct.unpack_from('<3H', d, o + 6)
+        si = struct.unpack_from('<H', d, o + name_at)[0]
+        name = strings[si] if si < len(strings) else ''
+        out.append({'id': i, 'name': text_name(name or ''), 'rar': d[o + rar_at] + 1,
+                    'order': struct.unpack_from('<H', d, o + order_at)[0], 'uniq': uniq, 'base': base, 'parts': parts})
+    return out
+
+
+def read_forms(cls, type_no, second):
+    """A class's own motion lists -> {list name: {'s': pose of motion 0, 'd': pose of motion 1}} (WEAPONS_ABOUT forms).
+    A pose is each track's last key; a list without a motion 0 or 1 gives no pose for it."""
+    import glob
+    import lmt
+    out = {}
+    for path in sorted(glob.glob(os.path.join(RAW, 'wp', cls, 'mot', 'wg%02d*' % type_no, '*.lmt'))):
+        name = os.path.splitext(os.path.basename(path))[0]
+        if name.endswith('_fs') or os.path.getsize(path) <= 16:
+            continue
+        ms = {m.index: m for m in lmt.read(path)}
+        rec = {}
+        for key, slot in (('s', 0), ('d', 1)):
+            if slot not in ms:
+                continue
+            pose = {}
+            for t in ms[slot].tracks:
+                if t.bone > 0xFFFF or not len(t.frames) or t.usage > 2:
+                    continue
+                v = [float(x) for x in np.asarray(t.values[-1], np.float64)]
+                b = pose.setdefault(str(t.bone), {})
+                if t.usage == 0:
+                    b['r'] = [round(x, 5) for x in v]
+                elif t.usage == 1:
+                    b['p'] = [round(x * 0.01, 5) for x in v]
+                else:
+                    b['s'] = [round(x, 4) for x in v]
+            rec[key] = pose
+        if rec:
+            out[name] = rec
+    return out
+
+
+UNIQUE_ONLY = True     # the Weapon list: only models of their own, one entry a model (WEAPONS_ABOUT weapons)
+
+
+def build_weapons(cap, jobs_n):
+    """conv\\weapon -> docs/weapons.json, docs/models/wp, docs/wtex (WEAPONS_ABOUT)."""
+    carry = json.load(open(os.path.join(WCONV, 'carry.json')))
+    _, cls_names, _ = gmd.read(os.path.join(RAW, 'common', 'text', 'cm_equip_eng.gmd'))
+    os.makedirs(WTEX, exist_ok=True)
+    manifests = {}
+
+    def manifest(rel):
+        if rel not in manifests:
+            mp = os.path.join(WCONV, rel.replace('/', os.sep), 'manifest.json')
+            manifests[rel] = json.load(open(mp)) if os.path.exists(mp) else None
+        return manifests[rel]
+    classes, weapons, models, pieces, forms = [], {}, {}, {}, {}
+    shared = 0
+    staged, jobs, missing = [], [], []
+
+    def piece(cls, rel, stem):
+        """One converted model as a piece key (None: not there); repacked once."""
+        mf = manifest(rel)
+        m = mf and mf['models'].get(stem)
+        if not m:
+            return None, None
+        key = '%s/%s' % (cls, stem)
+        if key not in pieces:
+            out_rel = 'models/wp/%s/%s.glb' % (cls, stem)
+            js, bin_, pending, rec = repack(os.path.join(WCONV, rel.replace('/', os.sep), m['glb']), m['bones'], m['materials'], jobs)
+            staged.append((out_rel, js, bin_, pending))
+            pieces[key] = {'glb': out_rel, 'tris': rec['tris'], 'joints': rec['joints']}
+        return key, m.get('evwp')
+
+    for t, table in enumerate(WP_TABLES):
+        c = carry[t]
+        assert c['type'] == t
+        cls, second = c['folder'], c['second']
+        name = cls_names[WP_LABEL.get(table, 'WP_' + table.upper())]
+        classes.append({'type': t, 'key': 'w%02d' % t, 'list': 'w%02d_00' % t, 'name': name, 'folder': cls,
+                        'second': second, 'carry': c['carry']})
+        forms.update(read_forms(cls, t, second))
+        rows = []
+        for r in read_weapon_table(table):
+            if not r['name'] or r['name'] == 'Unavailable' or 'DUMMY' in r['name'].upper():
+                continue
+            if r['uniq'] != 0xFFFF:
+                mkey = '%s%03d' % (cls, r['uniq'])
+                srcs = [(cls + '/' + mkey, '%s%03d', r['uniq'])]
+            elif UNIQUE_ONLY:
+                shared += 1
+                continue
+            elif r['base'] != 0xFFFF:
+                mkey = 'bs_%s%03d' % (cls, r['base'])
+                srcs = [(cls + '/' + mkey, 'bs_%s%03d', r['base'])]
+                if r['parts'] != 0xFFFF:
+                    srcs.append(('%s/parts/op_%s%03d' % (cls, cls, r['parts']), 'op_%s%03d', r['parts']))
+                    mkey += '+op%03d' % r['parts']
+            else:
+                missing.append('%s %d %s: no model number' % (table, r['id'], r['name']))
+                continue
+            mkey = cls + '/' + mkey
+            if mkey not in models:
+                rec = {'main': [], 'second': [], 't3': [None, None], 'mot': 0, 'mot2': None}
+                for rel, pat, num in srcs:
+                    k, ev = piece(cls, rel, pat % (cls, num))
+                    if k:
+                        rec['main'].append(k)
+                        if ev and rec['t3'][0] is None:
+                            rec['t3'][0], rec['mot'] = ev['t3'], ev['mot']
+                    elif rel.count('/') == 1:
+                        missing.append('%s %d %s: no model %s' % (table, r['id'], r['name'], rel))
+                    if second:
+                        k, ev = piece(cls, rel, pat % (second, num))
+                        if k:
+                            rec['second'].append(k)
+                            if ev and rec['t3'][1] is None:
+                                rec['t3'][1] = ev['t3']
+                            if ev and rec['mot2'] is None:
+                                rec['mot2'] = ev['mot']
+                zero = lambda t3: not t3 or (not any(t3['pos']) and not any(t3['rot']) and not t3['scale'])
+                rec['t3'] = [None if zero(x) else x for x in rec['t3']]
+                if not any(rec['t3']):
+                    del rec['t3']
+                f1, f2 = 'wg%02d_%02d' % (t, rec['mot']), 'wg%02d%s_%02d' % (t, second or '', rec.pop('mot2') or 0)
+                if f1 in forms:
+                    rec['form'] = f1
+                if second and rec['second'] and f2 in forms:
+                    rec['form2'] = f2
+                models[mkey] = rec if rec['main'] else None
+            if models[mkey]:
+                rows.append({'id': r['id'], 'name': r['name'], 'rar': r['rar'], 'order': r['order'], 'model': mkey})
+        rows.sort(key=lambda x: (x['rar'], x['order'], x['id']))
+        for x in rows:
+            del x['order']
+        named = len(rows)
+        if UNIQUE_ONLY:                      # one entry a model: its LAST record, the earlier ones named in `also`
+            last = {}
+            for x in reversed(rows):
+                if x['model'] in last:
+                    last[x['model']].setdefault('also', []).insert(0, '%s (R%d)' % (x['name'], x['rar']))
+                else:
+                    last[x['model']] = x
+            rows = list(last.values())[::-1]
+        weapons[name] = rows
+        print('  %-15s %3d entries (%3d named weapons on a model of their own; %3d on a shared base left out)' % (
+            name, len(rows), named, shared))
+        shared = 0
+    models = {k: v for k, v in models.items() if v}
+    uniq = sorted(set(jobs))
+    print('weapons: %d pieces, %d textures (max side %d)' % (len(pieces), len(uniq), cap))
+    with ProcessPoolExecutor(jobs_n) as ex:
+        res = dict(zip(uniq, ex.map(webp, [(p, k, cap, 'wtex') for p, k in uniq], chunksize=8)))
+    for rel, js, bin_, pending in staged:
+        for ex_, slot, job in pending:
+            ex_[slot] = res[job][0]
+        os.makedirs(os.path.dirname(os.path.join(DOCS, rel)), exist_ok=True)
+        glb_write(os.path.join(DOCS, rel), js, bin_)
+    used = set(v[0] for v in res.values())
+    for f in os.listdir(WTEX):
+        if 'wtex/' + f not in used:
+            os.remove(os.path.join(WTEX, f))
+    keep = set(os.path.normpath(os.path.join(DOCS, v['glb'])) for v in pieces.values())
+    wm = os.path.join(DOCS, 'models', 'wp')
+    for dp, _, fs in os.walk(wm):
+        for f in fs:
+            if os.path.normpath(os.path.join(dp, f)) not in keep:
+                os.remove(os.path.join(dp, f))
+    data = {'version': 1, 'generated': datetime.datetime.now().isoformat(timespec='seconds'), '_about': WEAPONS_ABOUT,
+            'classes': classes, 'weapons': weapons, 'models': models, 'pieces': pieces, 'forms': forms}
+    with open(os.path.join(DOCS, 'weapons.json'), 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+    tsize = sum(os.path.getsize(os.path.join(WTEX, f)) for f in os.listdir(WTEX))
+    msize = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(wm) for f in fs)
+    print('forms: %d lists; %d models with a form, %d with a second part\'s' % (
+        len(forms), sum(1 for v in models.values() if 'form' in v), sum(1 for v in models.values() if 'form2' in v)))
+    print('weapons.json: %d weapons, %d models, %d pieces; wtex %d files %.1f MB; models/wp %.1f MB' % (
+        sum(len(v) for v in weapons.values()), len(models), len(pieces), len(os.listdir(WTEX)), tsize / 1e6, msize / 1e6))
+    for m in missing[:40]:
+        print('  ' + m)
+    if len(missing) > 40:
+        print('  ... %d more' % (len(missing) - 40))
+
+
 def model_sources():
     """(piece key, docs-relative glb, conv glb, manifest bones, manifest materials) for every converted model."""
     out = []
@@ -659,7 +1018,12 @@ def main():
     ap.add_argument('--face-only', action='store_true', help='only docs/face_edit.json; the rest is kept')
     ap.add_argument('--helms-only', action='store_true', help='only docs/helms and armor.json helms; the rest is kept')
     ap.add_argument('--colors-only', action='store_true', help='only docs/ui/skin_BM.png and armor.json colors; the rest is kept')
+    ap.add_argument('--makeup-only', action='store_true', help='only docs/ui/paint_* and armor.json makeup; the rest is kept')
+    ap.add_argument('--weapons-only', action='store_true', help='only docs/weapons.json, docs/models/wp, docs/wtex; the rest is kept')
     a = ap.parse_args()
+    if a.weapons_only:
+        build_weapons(a.max, a.jobs)
+        return
     if a.helms_only:
         aj = os.path.join(DOCS, 'armor.json')
         data = json.load(open(aj, encoding='utf-8'))
@@ -673,6 +1037,14 @@ def main():
         data = json.load(open(aj, encoding='utf-8'))
         data['colors'] = build_colors()
         data['_about']['colors'] = COLORS_ABOUT
+        with open(aj, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+        return
+    if a.makeup_only:
+        aj = os.path.join(DOCS, 'armor.json')
+        data = json.load(open(aj, encoding='utf-8'))
+        data['makeup'] = build_makeup()
+        data['_about']['makeup'] = MAKEUP_ABOUT
         with open(aj, 'w', encoding='utf-8', newline='\n') as f:
             json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
         return
@@ -780,6 +1152,7 @@ def main():
             'helms': HELMS_ABOUT,
             'colors': COLORS_ABOUT,
             'dye': DYE_ABOUT,
+            'makeup': MAKEUP_ABOUT,
         },
         'genders': GENDERS,
         'slots': SLOTS,
@@ -791,6 +1164,7 @@ def main():
         'poses': build_poses(),
         'helms': build_helms(pieces),
         'colors': build_colors(),
+        'makeup': build_makeup(),
     }
     with open(os.path.join(DOCS, 'armor.json'), 'w', encoding='utf-8', newline='\n') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
@@ -800,6 +1174,8 @@ def main():
         {s: len(v) for s, v in armor.items()}, skipped, len(pieces), len(faces['f']), len(faces['m']), len(hair), aim))
     print('tex/ %d files %.1f MB; models %.1f MB' % (len(os.listdir(TEX)), size / 1e6, msize / 1e6))
     build_face_edit()
+    if os.path.exists(os.path.join(WCONV, 'carry.json')):
+        build_weapons(a.max, a.jobs)
 
 
 if __name__ == '__main__':

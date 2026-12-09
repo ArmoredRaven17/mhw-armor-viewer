@@ -4,8 +4,8 @@
 // page's modules read the same object (window.VIEWER_GAME). Forked from the MHFU Armor Viewer's game.js (2026-12-05).
 //
 // A BASIC FIRST VERSION (Raven, 2026-12-05: "let's make an basic Armor viewer"): the armour, faces and hairstyles in bind
-// pose. MHW's weapons and Guild Card are NOT read: their rows are empty or hidden
-// (docs/app.js), never stand-ins. What is read is in MHW-Extract\CLAUDE.md.
+// pose. Weapons came in on 2026-12-08 (docs/app.js, weapons.json). MHW's Guild Card is NOT read: its rows are empty or
+// hidden (docs/app.js), never stand-ins. What is read is in MHW-Extract\CLAUDE.md.
 window.VIEWER_GAME = {
   id: 'mhw',
   // every localStorage key the base writes is this prefix + '-' + a name (mhw-: this app can share an origin with the
@@ -68,9 +68,12 @@ window.VIEWER_GAME = {
   // what they colour.
   colourNames: [],
   colourParts: [['skinColor', 'skin', { names: [] }], ['hairColor', 'hair', { names: [] }],
-                ['eyeColorR', 'eyeR', { names: [] }], ['eyeColorL', 'eyeL', { names: [] }]],
+                ['eyeColorR', 'eyeR', { names: [] }], ['eyeColorL', 'eyeL', { names: [] }],
+                // each Makeup's Color (docs/app.js THE MAKEUP TABS): Default = the first preset's for that Makeup
+                ['mk1Color', 'mk1', { names: [] }], ['mk2Color', 'mk2', { names: [] }], ['mk3Color', 'mk3', { names: [] }]],
   colourPartsPalico: [],
-  colourRows: { skin: { default: true }, hair: { default: true }, eyeR: { default: true }, eyeL: { default: true } },
+  colourRows: { skin: { default: true }, hair: { default: true }, eyeR: { default: true }, eyeL: { default: true },
+                mk1: { default: true }, mk2: { default: true }, mk3: { default: true } },
   // no bare clothing choice: an empty chest, arms, waist or legs slot draws the innerwear (docs/app.js modelFor)
   clothingNone: false,
   colourChannel: null,
@@ -96,8 +99,35 @@ window.VIEWER_GAME = {
       title: "The character creator's Eyelash Length" },
     { kind: 'select', input: 'noseType', label: 'Nose', title: "The character creator's Nose types" },
     { kind: 'select', input: 'mouthType', label: 'Mouth', title: "The character creator's Mouth types" },
+    // each Makeup's Color (READ: CHARA_MAKE_LIST_COLOR); app.js moves the row under its Makeup's Type
+    { kind: 'colour', input: 'mk1Color', label: 'Color', title: "Makeup 1's Color. The game hands the color to the face's shader as it is, so it draws lighter than its swatch" },
+    { kind: 'colour', input: 'mk2Color', label: 'Color', title: "Makeup 2's Color. The game hands the color to the face's shader as it is, so it draws lighter than its swatch" },
+    { kind: 'colour', input: 'mk3Color', label: 'Color', title: "Makeup 3's Color. The game hands the color to the face's shader as it is, so it draws lighter than its swatch" },
     { kind: 'select', input: 'pose', label: 'Pose', options: [['', 'Bind Pose']],
       title: "The hunter's own motions, by motion list and the game's motion number" },
+  ],
+  // THE HUNTER PANEL'S TABS (Raven, 2026-12-08: "Looking over the MH Rise Armor Viewer, update the Hunter Panel"; docs/
+  // app.js buildHunterTabs; this app's own, the base knows nothing of it). The tabs are THE CHARACTER CREATOR'S OWN MENU,
+  // in its order and words (READ: cm_chara_make_eng.gmd CHARA_MAKE_LEFT_MENU_00 - _09, "Face" to "Makeup 2", _15
+  // "Makeup 3" and _12 "Clothing"; that Makeup 3 sits after Makeup 2 is INFERRED from its name -- Iceborne added it with
+  // the next free key). A row is a hunterRows input's id, or the id of a block app.js builds (skinBoard: the skin tone
+  // map). Gender and Pose are not the creator's menu: no tab names them, so they stay above the tabs. A tab with nothing
+  // to show is not shown: Facial Hair waits for what it draws; the creator's Expression, Voice and Default Armor have no
+  // place here. `makeup`: the tab is that Makeup (0, 1, 2 = Makeup 1, 2, 3), built by docs/app.js buildMakeup around its
+  // Color row; its tooltip is the creator's guide line (READ: CHARA_MAKE_GUIDE_08 / _09 / _15).
+  hunterTabs: [
+    { label: 'Face', rows: ['faceStyle'], title: 'Change the outline of your face.' },
+    { label: 'Skin', rows: ['skinColor', 'skinBoard'], title: 'Change your skin color.' },
+    { label: 'Hairstyle', rows: ['hairStyle', 'hairColor'], title: 'Change your hairstyle and hair color.' },
+    { label: 'Eyebrows', rows: ['browType'], title: 'Change your brow, your eyebrows and eyebrow color.' },
+    { label: 'Eyes', rows: ['eyesType', 'eyeColorR', 'eyeColorL', 'lashLen'], title: 'Change your eyes, their position, and their color.' },
+    { label: 'Nose', rows: ['noseType'], title: 'Change your nose and its position.' },
+    { label: 'Mouth', rows: ['mouthType'], title: 'Change your mouth and its position.' },
+    { label: 'Facial Hair', rows: [], title: 'Change your facial hair and its color.' },
+    { label: 'Makeup 1', rows: ['mk1Color'], makeup: 0, title: 'Upper Layer: Apply makeup or face paint to your mouth, eyes, and face.' },
+    { label: 'Makeup 2', rows: ['mk2Color'], makeup: 1, title: 'Lower Layer: Apply makeup or face paint to your mouth, eyes, and face.' },
+    { label: 'Makeup 3', rows: ['mk3Color'], makeup: 2, title: 'Middle Layer: Apply makeup or face paint to your mouth, eyes, and face.' },
+    { label: 'Clothing', rows: ['clothing'], title: 'Change your clothing and its color.' },
   ],
   hunterNewTitle: "A new hunter: no armor, the first face and hairstyle, the creator's first preset colors",
   // GUILD INFO: MHW's Guild Card is not read -- no Hunter Rank bands, so no name plate (the base's rule) and no titles

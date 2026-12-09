@@ -19,3 +19,6 @@ dev/build.log
 # they stay in docs/tex and docs/models, written by scripts/build_viewer.py.
 docs/tex/
 docs/models/
+
+# the weapon textures (1.25 GB), with docs/models/wp: written by scripts/build_viewer.py --weapons-only
+docs/wtex/

@@ -7,6 +7,21 @@
 <link rel="icon" href="assets/MH4G-Binoculars_Icon_White.png?v=1">
 <!-- the shared viewer base's stylesheet (docs/base/ui/base.css; the plan: C:\Coding Repos\VIEWER-BASE-PLAN.md) -->
 <link rel="stylesheet" href="base/ui/base.css?v=2">
+<style>
+/* THE HUNTER PANEL'S TABS (docs/app.js buildHunterTabs, game.js hunterTabs): this app's own, not the shared base's; the
+   Rise Armor Viewer's rules. Three to a row; the selected one is the family's selected button (base.css .btn.accent.on:
+   the theme's deep shade, a white edge, a bold label). */
+.htabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:4px}
+.htab{background:#ffffff14;color:var(--text-hint);border:1px solid var(--line);border-radius:6px;
+  padding:5px 2px;font:inherit;font-size:11px;line-height:1.15;cursor:pointer;min-width:0;text-align:center}
+.htab:hover{background:#ffffff24;color:var(--text)}
+.htab[aria-selected="true"]{background:var(--hover);border-color:#fff;color:#fff;font-weight:600}
+.htab:focus-visible{outline:2px solid var(--accent-hover);outline-offset:1px}
+.htab-pane{display:flex;flex-direction:column;gap:6px}
+.htab-pane[hidden],.htab[hidden]{display:none}
+/* a slider's two ends, named under it (a Makeup's Texture: Matte to Glossy) */
+.range-ends{display:flex;justify-content:space-between;font-size:10px;line-height:1;color:var(--text-hint)}
+</style>
 </head>
 <body>
 <div id="app">
@@ -224,7 +239,7 @@
     <p>Anthropic's <a href="https://claude.com/claude-code" target="_blank" rel="noopener">Claude Code</a> was used for decoding the game files, extracting assets, code generation and code assistance. <strong>However, this app was manually reviewed, tested, validated and revised by me.</strong></p>
 
     <h3>What you are looking at</h3>
-    <p>A first, basic version. Each armor piece is its own model in the game; the names and which model each piece draws for each gender come from the game's own armor table and text, and an empty slot shows one of the game's two innerwear sets. The face is the game's one editable face, and the Face, Brow Type, Eyes, Nose and Mouth lists are the character creator's own types for it; its eyebrows, facial hair and makeup are not read yet. Skin Tone, Hair Color and the two Eye Colors are the character creator's own, drawn the way the game's shaders draw them: the skin tone is a place on the game's own skin tone map, and the color selector's swatches are the creator's Color Presets. Default is the character creator's first preset for the hunter's gender. Eyelash Length is the creator's own too. Hairstyles are the game's own models. A helm shows, tucks or hides the hairstyle and shrinks the face inside a closed helm by the game's own data for that helm. The Pose list holds the hunter's own motions, by the game's motion list and motion number (what each is for is not read). Armor Pigment: a piece's dye-able regions are its own color mask's, colored the way the game's armor shader colors them and starting from the game's own colors for that piece; which of a piece's two regions a pigment changes is worked out from the game's data (an alpha piece's first, a beta piece's second), not read from its code; Dye mask shows where each worn piece's pigment lands in magenta, with everything else greyed out. Not in this version: the Rainbow pigment, eyebrow, facial hair and clothing colors, weapons and their motions, and the Guild Card. MH World's shading is not reproduced: each material shows its color and normal maps under the viewer's own lighting.</p>
+    <p>A first, basic version. Each armor piece is its own model in the game; the names and which model each piece draws for each gender come from the game's own armor table and text, and an empty slot shows one of the game's two innerwear sets. The face is the game's one editable face, and the Face, Brow Type, Eyes, Nose and Mouth lists are the character creator's own types for it; its eyebrows and facial hair are not read yet. Makeup 1, 2 and 3 are the character creator's own: its makeup, scar, tattoo and war paint designs, drawn the way the game's face shader draws them, with the creator's thumbnails for the Type list; which Makeup lies over which follows the creator's own Upper, Middle and Lower Layer lines, the sliders' limits are this viewer's, and a Makeup's color draws lighter than its swatch because that is how the game hands it to the shader. Skin Tone, Hair Color and the two Eye Colors are the character creator's own, drawn the way the game's shaders draw them: the skin tone is a place on the game's own skin tone map, and the color selector's swatches are the creator's Color Presets. Default is the character creator's first preset for the hunter's gender. Eyelash Length is the creator's own too. Hairstyles are the game's own models. A helm shows, tucks or hides the hairstyle and shrinks the face inside a closed helm by the game's own data for that helm. The Pose list holds the hunter's own motions, by the game's motion list and motion number (what each is for is not read). Armor Pigment: a piece's dye-able regions are its own color mask's, colored the way the game's armor shader colors them and starting from the game's own colors for that piece; which of a piece's two regions a pigment changes is worked out from the game's data (an alpha piece's first, a beta piece's second), not read from its code; Dye mask shows where each worn piece's pigment lands in magenta, with everything else greyed out. Weapons are the game's own models for all 14 weapon types, listed by rarity under the game's names. Only the unique designs are listed, once each: a weapon the game builds from a shared base model is left out, and a model that several named weapons share is one entry under its final name, with the earlier ones in its tooltip. Where a weapon sits is the game's own rule, with no adjustment per weapon: sheathed, it rests where the game's carry data for its type and model puts it; drawn, it sits in the hand that the stance's motion gives it to. Setting Carry to Drawn plays a Stance, a motion from that weapon type's own list, and picking a Pose puts the weapon away again. A weapon that folds shows its put-away shape when sheathed and its open shape when drawn; which of its two shapes is which is worked out from the weapon's files, not read from the game's code. Stances are numbered because their names are not read. Not in this version: the Rainbow pigment, eyebrow, facial hair and clothing colors, a weapon's own draw, sheathe and attack movements, Kinsects, and the Guild Card. MH World's shading is not reproduced: each material shows its color and normal maps under the viewer's own lighting.</p>
 
     <h3>Tools used to build this</h3>
     <ul class="app-links">
@@ -265,7 +280,7 @@
 
 <!-- the game (docs/game.js), then the shared Hunter tab and the shell (theme, view preferences, modals, accordion),
      classic scripts, so the theme and the panels are in place before the first paint -->
-<script src="game.js?v=8"></script>
+<script src="game.js?v=10"></script>
 <script src="base/ui/hunter-tab.js?v=2"></script>
 <script src="base/ui/shell.js?v=2"></script>
 <script type="importmap">
@@ -275,6 +290,6 @@
 }}
 </script>
 
-<script type="module" src="app.js?v=13"></script>
+<script type="module" src="app.js?v=18"></script>
 </body>
 </html>

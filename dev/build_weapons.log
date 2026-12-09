@@ -1,0 +1,18 @@
+  Great Sword      30 entries ( 78 named weapons on a model of their own; 195 on a shared base left out)
+  Sword & Shield   35 entries ( 88 named weapons on a model of their own; 192 on a shared base left out)
+  Dual Blades      36 entries ( 89 named weapons on a model of their own; 190 on a shared base left out)
+  Long Sword       35 entries ( 85 named weapons on a model of their own; 186 on a shared base left out)
+  Hammer           34 entries ( 86 named weapons on a model of their own; 185 on a shared base left out)
+  Hunting Horn     31 entries ( 79 named weapons on a model of their own; 185 on a shared base left out)
+  Lance            32 entries ( 79 named weapons on a model of their own; 189 on a shared base left out)
+  Gunlance         31 entries ( 79 named weapons on a model of their own; 184 on a shared base left out)
+  Switch Axe       27 entries ( 71 named weapons on a model of their own; 196 on a shared base left out)
+  Charge Blade     32 entries ( 78 named weapons on a model of their own; 174 on a shared base left out)
+  Insect Glaive    30 entries ( 79 named weapons on a model of their own; 185 on a shared base left out)
+  F:\Monster Hunter Extractions\MHW-Extract\conv\weapon\bow\bow022\bow022.glb: folding 8 influences to 4 drops a weight of up to 0.155
+  Bow              29 entries ( 71 named weapons on a model of their own; 177 on a shared base left out)
+  Heavy Bowgun     30 entries ( 70 named weapons on a model of their own; 169 on a shared base left out)
+  Light Bowgun     26 entries ( 58 named weapons on a model of their own; 198 on a shared base left out)
+weapons: 662 pieces, 895 textures (max side 1024)
+forms: 46 lists; 338 models with a form, 32 with a second part's
+weapons.json: 438 weapons, 438 models, 662 pieces; wtex 875 files 677.9 MB; models/wp 254.7 MB

@@ -4,7 +4,8 @@
 //
 // MHW's shading is NOT decoded. Each mesh is a plain three.js MeshStandardMaterial (metalness 0, roughness 1, double-
 // sided: what MHW-Extract\tools\convert.py writes) with the material file's tAlbedoMap as its colour and tNormalMap as
-// its normal map. The RMT, emissive and the shader's own parameters are not bound. From the material record
+// its normal map. The RMT, emissive and the shader's own parameters are not bound (but the eye's colour, the armour's
+// pigment and the face's makeup: eyeMaterial, dyeMaterial, faceMaterial below). From the material record
 // (`extras.mrl`, MHW-Extract\tools\mrl3.py; INFERRED): a solid material cuts its albedo alpha at the record's
 // reference (glTF MASK, set by the converter) except the skin / eye / edit-face shaders (NO_CUT), the blend-11 / 12 /
 // 13 layers are blended, and a blend-2 layer (FakeSphere_Mt, the eye's reflection shell) is drawn as its sphere map added over
@@ -108,6 +109,87 @@ function dyeMaterial(mat, x, jobs){
   jobs.push(getTexture(x.cmm, { linear: true }).then(t => { u.uDyeMask.value = t; }));
 }
 
+// THE FACE'S MAKEUP, as the game's PL_EditFace_Mt pixel shader draws it (READ: system\shader\ShaderPackage.sdf,
+// CBMhMaterialPLEditFaceLocal, disassembled 2026-12-08; armor.json _about.makeup has the whole reading). Three paint
+// layers, A then B then C, each over the last, on the skin tone:
+//   uv'    = (uv2 + offset.zw - 0.5) x (offset.xy + 1) x 2 + 0.5     the mesh's SECOND UV set; drawn where 0 <= uv' < 1
+//   texel  = the paint map at (uv' + (n % 6, n / 6 % 6)) / 6           n = the layer's map number: one of 6 x 6 cells
+//   mask   = the texel's alpha, red, green or blue for n / 36 = 0, 1, 2, 3
+//   colour = lerp(colour, fPaintColor.rgb x shade, mask x fPaintColor.a)        shade = the texel's blue, or 1
+//   normal.xy += (the texel's red, green x 2 - 1) x mask x fPaintColor.a        where the layer's normal is on
+//   roughness = lerp(roughness, fPaintRoughness, mask x fPaintColor.a)
+//   glow   = lerp(glow, fPaintColor.rgb x fPaintEmitIntensity^3, sat((mask - 0.1) / 0.9) x fPaintColor.a^3)
+// The paint colour goes in as the game hands it over: the appearance's colour bytes / 255, NOT squared and not
+// converted (READ: the exe, 0x141cdd57d), so a picked colour draws lighter than its swatch. NOT DRAWN: the layer's
+// metal (the page has no surroundings for a metal to mirror) and the glow's own strength, x 100 in the game (its
+// fPaintEmitIntensityMultiply, for a bloom this page has not got): here the glow tops out at the paint's own colour.
+// The map's colour channels and its alpha ship as two pictures (a browser may drop the colour under a zero alpha).
+// ONE SET OF UNIFORMS for every face material: one hunter, one face. docs/app.js applyMakeup fills them.
+export const paint = {
+  uPaintRGB: { value: null }, uPaintA: { value: null },
+  uPaintNum: { value: [0, 0, 0] },
+  uPaintOff: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+  uPaintCol: { value: [new THREE.Vector4(1, 1, 1, 0), new THREE.Vector4(1, 1, 1, 0), new THREE.Vector4(1, 1, 1, 0)] },
+  uPaintRough: { value: [1, 1, 1] }, uPaintEmit: { value: [0, 0, 0] }, uPaintNrm: { value: [0, 0, 0] },
+};
+const PAINT_HEAD = [
+  'uniform sampler2D uPaintRGB; uniform sampler2D uPaintA; uniform float uPaintNum[3]; uniform vec4 uPaintOff[3];',
+  'uniform vec4 uPaintCol[3]; uniform float uPaintRough[3]; uniform float uPaintEmit[3]; uniform float uPaintNrm[3];',
+  'uniform float uDyeShow; varying vec2 vPaintUv;',
+  'vec3 paintRGB[3]; float paintW[3]; float paintM[3]; vec2 paintN;',
+  'void paintLayer( int i ){',
+  '  vec4 off = uPaintOff[i];',
+  '  vec2 p = ( vPaintUv + off.zw - 0.5 ) * ( off.xy + 1.0 ) * 2.0 + 0.5;',
+  '  float inside = step( 0.0, p.x ) * step( 0.0, p.y ) * ( 1.0 - step( 1.0, p.x ) ) * ( 1.0 - step( 1.0, p.y ) );',
+  '  float n = floor( uPaintNum[i] + 0.5 );',
+  '  vec2 st = ( clamp( p, 0.0, 1.0 ) + vec2( mod( n, 6.0 ), mod( floor( n / 6.0 ), 6.0 ) ) ) / 6.0;',
+  '  vec3 t = texture2D( uPaintRGB, st ).rgb;',
+  '  float ch = floor( n / 36.0 );',
+  '  float mask = inside * ( ch < 0.5 ? texture2D( uPaintA, st ).r : ( ch < 1.5 ? t.r : ( ch < 2.5 ? t.g : t.b ) ) );',
+  '  float on = step( 0.5, uPaintNrm[i] );',
+  '  paintM[i] = mask; paintW[i] = mask * uPaintCol[i].a;',
+  '  paintRGB[i] = uPaintCol[i].rgb * mix( 1.0, t.b, on );',
+  '  paintN += ( t.rg * 2.0 - 1.0 ) * on * paintW[i];',
+  '}'].join('\n');
+const PAINT_MAP = [
+  '#include <map_fragment>',
+  'paintN = vec2( 0.0 );',
+  'for ( int i = 0; i < 3; i ++ ){ paintLayer( i ); diffuseColor.rgb = mix( diffuseColor.rgb, paintRGB[i], paintW[i] ); }',
+  'if ( uDyeShow > 0.5 ) diffuseColor.rgb = ' + GREY + ';'].join('\n');
+const PAINT_ROUGH = '#include <roughnessmap_fragment>\n' +
+  'for ( int i = 0; i < 3; i ++ ) roughnessFactor = mix( roughnessFactor, uPaintRough[i], paintW[i] );';
+const PAINT_EMIT = [
+  '#include <emissivemap_fragment>',
+  '{',
+  '  vec3 glow = vec3( 0.0 );',
+  '  for ( int i = 0; i < 3; i ++ ){',
+  '    float a = uPaintCol[i].a, e = uPaintEmit[i];',
+  '    glow = mix( glow, uPaintCol[i].rgb * e * e * e, clamp( ( paintM[i] - 0.1 ) * 1.111111, 0.0, 1.0 ) * a * a * a );',
+  '  }',
+  '  if ( uDyeShow < 0.5 ) totalEmissiveRadiance += glow;',
+  '}'].join('\n');
+function faceMaterial(mat){
+  mat.userData.paint = paint;
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, paint);
+    sh.uniforms.uDyeShow = dyeShow;
+    // the second UV set: three.js names the glb's TEXCOORD_1 `uv1`, and declares it itself only for a map that uses it
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n#ifndef USE_UV1\nattribute vec2 uv1;\n#endif\nvarying vec2 vPaintUv;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvPaintUv = uv1;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + PAINT_HEAD)
+      .replace('#include <map_fragment>', PAINT_MAP)
+      .replace('#include <roughnessmap_fragment>', PAINT_ROUGH)
+      .replace('#include <emissivemap_fragment>', PAINT_EMIT)
+      // the paint's normal joins the face's own in its tangent frame, before the frame turns it (three.js chunk
+      // normal_fragment_maps; nothing to join where the face has no normal map)
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps
+        .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale; mapN = normalize( vec3( mapN.xy + paintN, mapN.z ) );'));
+  };
+  mat.customProgramCacheKey = () => 'mhw-face';
+}
+
 // rec: an armor.json pieces record { glb, joints }; ctx: { wire }
 export async function loadPiece(rec, ctx){
   const gltf = await loadGlb(rec.glb, rec.glb);
@@ -148,6 +230,7 @@ export async function loadPiece(rec, ctx){
       if (NO_CUT.has(mrl.type)){ mat.alphaTest = 0; mat.transparent = false; }
       if (mrl.type === 'PL_Eye_Mt') eyeMaterial(mat, o);
       else if (mrl.type === 'PL_Mt' && x.cmm) dyeMaterial(mat, x, jobs);
+      else if (mrl.type === 'PL_EditFace_Mt' && o.geometry.attributes.uv1) faceMaterial(mat);
       else if (!mat.userData.layer) greyMaterial(mat);     // (the added layers -- the eye's reflection -- stay as they are)
       mat.wireframe = !!(ctx && ctx.wire);
       // the face atlas (scripts/build_viewer.py albedoUV): the mesh's UVs scaled into one quadrant of the albedo, on a

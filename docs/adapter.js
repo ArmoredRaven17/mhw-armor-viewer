@@ -116,12 +116,16 @@ export function clothingOptions(){
 const WHOLE_BODY = 20;
 export function poseOptions(){
   const out = [];
-  for (const p of (app.DATA.poses && app.DATA.poses[app.state.g]) || [])
+  for (const p of (app.DATA.poses && app.DATA.poses[app.state.g]) || []){
+    if (p.weapon !== undefined) continue;          // a weapon type's list: the Weapon panel's Stances, not Poses
     for (const c of p.clips)
       if (c.body >= WHOLE_BODY)
         out.push({ label: 'Motion ' + c.clip, group: p.label, src: p.label, clip: c.clip, dur: c.dur, list: p.id });
+  }
   return out;
 }
+// a clip that poses the whole hunter (the rule above), for the Weapon panel's Stance list
+export const wholeBody = c => c.body >= WHOLE_BODY;
 
 // THE COLOUR SELECTOR'S SWATCHES: the character creator's own Color Presets (armor.json colors.presets = the game's
 // common\face_edit\face_edit_palette.pal, 80 colours in file order; the game gives them no names). The Armor Pigment
