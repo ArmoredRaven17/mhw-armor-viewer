@@ -15,11 +15,29 @@
 // armor.json pieces[].joints gives each skin joint's id, so the base's gid lookups (aim, pose) find the same bone on
 // every piece (docs/base/render/skeleton.js).
 import * as THREE from 'three';
-import { loadGlb, getTexture } from '../base/render/assets.js';
+import { loadGlb as baseGlb, getTexture as baseTexture } from '../base/render/assets.js';
 import { skeletonClone } from '../base/render/skeleton.js';
 import { allMats } from '../base/render/material.js';
 
 export const pieceMats = [];
+
+// THE TEXTURES AND MODELS LIVE ON THEIR OWN SITES when published (Raven, 2026-12-08: "Once pushed, deploy the github
+// page"). A GitHub Pages site may hold 1 GB and docs/tex, docs/wtex and docs/models are 5.7 GB, so scripts/
+// publish_split.py publishes them as Pages sites of their own and docs/asset-sites.json says which site holds which
+// unit: rules[folder] "char" = <folder>/<the file name's first character>, "dir" = <folder>/<subfolder>. Pages answers
+// any origin, so a file is fetched from its site by URL. Served from this machine nothing is set and every file is local.
+let assetSites = null;
+export function setAssetSites(doc){ assetSites = doc && doc.base && doc.rules && doc.units ? doc : null; }
+export function assetUrl(file){
+  const f = String(file);
+  if (!assetSites || /^[a-z]+:|^\//i.test(f)) return f;
+  const p = f.split('/'), rule = p.length > 1 && p[1] ? assetSites.rules[p[0]] : null;
+  const unit = rule === 'char' ? p[0] + '/' + p[1][0] : rule === 'dir' ? p[0] + '/' + p[1] : null;
+  const n = unit && assetSites.units[unit];
+  return n ? assetSites.base + n + '/' + f : f;
+}
+const getTexture = (file, opt) => baseTexture(assetUrl(file), opt);
+const loadGlb = (file, key) => baseGlb(assetUrl(file), key);
 
 // material types drawn solid whatever their record's ref: skin, eyes and the edit-face (see loadPiece)
 const NO_CUT = new Set(['PL_Skin_Mt', 'NPC_Skin_Mt', 'PL_Eye_Mt', 'NPC_Eye_Mt', 'PL_EditFace_Mt']);

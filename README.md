@@ -1,5 +1,7 @@
 # MHW Armor Viewer
 
+**https://armoredraven17.github.io/mhw-armor-viewer/**
+
 A fan-made 3D viewer for the armor of Monster Hunter: World, with the game's own models, textures and names. A basic
 first version (2026-12-05): every armor piece for both genders, the faces, eye lenses and hairstyles, and the hunter's
 own motions (2026-12-06). The Hunter panel's Face, Brow Type, Eyes, Nose and Mouth lists are the character creator's
@@ -45,7 +47,10 @@ and attack movements, Kinsects, the Guild Card.
 
 ## Build
 
-The textures and models (`docs/tex`, `docs/models`, `docs/wtex`, 4.9 GB) are not in this repository: the build below writes them.
+The textures and models (`docs/tex`, `docs/models`, `docs/wtex`, 4.9 GB) are not in this repository: the build below writes them,
+and `python scripts\publish_split.py push` publishes them on GitHub Pages sites of their own
+(`mhw-armor-viewer-assets-1` .. `-7`; a Pages site may hold 1 GB), which the published page loads them from
+(`docs/asset-sites.json`). This repo's own site is `docs/` as tracked, deployed by `.github/workflows/deploy-pages.yml`.
 
 The data comes from `MHW-Extract` (the parent folder: its `CLAUDE.md` has the formats and what is READ or INFERRED).
 

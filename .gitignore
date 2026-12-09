@@ -13,12 +13,14 @@ dev/__pycache__/
 scripts/__pycache__/
 __pycache__/
 dev/build.log
+dev/build_weapons.log
+dev/publish.log
 
-# The textures and models (4.3 GB) are left out of this repo: a Pages site may be no larger than 1 GB, so they are to be
-# published on their own sites, split as the MHW Monster Viewer's motions are (its scripts/publish_split.py). Locally
+# The textures and models (4.3 GB) are left out of this repo: a Pages site may be no larger than 1 GB, so they are
+# published on their own sites, by scripts/publish_split.py (docs/asset-sites.json). Locally
 # they stay in docs/tex and docs/models, written by scripts/build_viewer.py.
 docs/tex/
 docs/models/
 
-# the weapon textures (1.25 GB), with docs/models/wp: written by scripts/build_viewer.py --weapons-only
+# the weapon textures (0.7 GB), with docs/models/wp: written by scripts/build_viewer.py --weapons-only
 docs/wtex/

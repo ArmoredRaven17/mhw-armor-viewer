@@ -1,0 +1,42 @@
+# Publishes docs/ to GitHub Pages. The textures and models (docs/tex, docs/wtex, docs/models) are not in this repo:
+# they are served from their own Pages sites (docs/asset-sites.json, scripts/publish_split.py), because a Pages site
+# may be no larger than 1 GB.
+#
+# This replaces the GitHub-generated "pages-build-deployment" pipeline, which
+# cannot be cancelled or disabled when it wedges. A run defined here is an
+# ordinary workflow run: cancellable from the UI, and superseded automatically
+# by the next push.
+
+name: Deploy Pages
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# A newer push wins outright, rather than queueing behind a stuck predecessor.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Size of the site
+        run: du -sm docs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4

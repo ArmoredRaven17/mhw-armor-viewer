@@ -22,7 +22,7 @@ import { setBiasUnitsPerStep } from './base/render/material.js';
 import { PoseDriver } from './base/render/pose.js';
 import { playerBone, gidBonesOf } from './base/render/skeleton.js';
 import { createFloorGrid } from './base/render/grid.js';
-import { loadPiece, releasePiece, restoreBind, dyeShow, paint } from './render/piece.js?v=8';
+import { loadPiece, releasePiece, restoreBind, dyeShow, paint, setAssetSites } from './render/piece.js?v=9';
 import * as adapter from './adapter.js?v=8';
 import { createLightingPanel } from './base/ui/lighting-panel.js';
 import { createEffectsPanel } from './base/ui/effects-panel.js';
@@ -55,6 +55,11 @@ window.__errors = errors;
 function noteError(msg){ errors.push(String(msg)); errEl.textContent = String(msg); }
 addEventListener('error', e => noteError('ERROR: ' + e.message));
 addEventListener('unhandledrejection', e => noteError('ERROR: ' + ((e.reason && e.reason.message) || e.reason)));
+
+// published, the textures and models are on their own Pages sites (render/piece.js assetUrl, scripts/publish_split.py);
+// served from this machine they are local files. `?assets=sites` tries the published sites from a local page.
+const PAGES_HOST = /\.github\.io$/.test(location.hostname) || /[?&]assets=sites\b/.test(location.search);
+if (PAGES_HOST) setAssetSites(await loadJson('asset-sites.json').catch(err => { console.warn('asset-sites.json:', err); return null; }));
 
 const DATA = await loadJson('armor.json');
 // THE HUNTER'S COLOURS (armor.json `colors`, scripts/build_viewer.py build_colors): the game's skin tone map, each skin
