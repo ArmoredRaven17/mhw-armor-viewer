@@ -17,17 +17,28 @@ Assignments are STABLE: a unit keeps its site across runs (asset-sites.json is r
 sites whose files changed. New units go to the first site with room (PACK, lower than BUDGET so a site can grow), else a
 new site; units that no longer exist are dropped.
 
+THE ORDER (Raven, 2026-12-08: "a site is not fully live until it loads without errors"): the asset sites FIRST, the
+main site LAST. `push` ends with `verify`: every asset site's deploy has to have succeeded and one file of every unit
+has to come back from its site, whole and with the cross-origin header, before the viewer's own repo is pushed. The
+first publish pushed the main site while sites 4-7 were still uploading, and the live page showed "The source image
+could not be decoded" until they were up. A deploy can also fail on GitHub's side with the files uploaded ("No
+artifacts named github-pages were found"): `verify` starts it again.
+
 usage (from the viewer folder):
   python scripts/publish_split.py plan     assign units to sites, write docs/asset-sites.json, print the sizes
   python scripts/publish_split.py stage    plan, then build each site's repo under STAGE (hard links) and commit
   python scripts/publish_split.py push     stage, then create missing GitHub repos (public), turn Pages on (GitHub
-                                           Actions), and push. Needs `gh` logged in.
+                                           Actions), push, and verify. Needs `gh` logged in.
+  python scripts/publish_split.py verify   wait for every asset site's deploy (starting a failed one again) and fetch
+                                           one file of every unit; exits 1 unless all of it is live
 """
 import json
 import os
 import shutil
 import subprocess
 import sys
+import time
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -271,6 +282,60 @@ def push(sites):
             print('deploy started:', full)
 
 
+def deployed(full, tries=3):
+    """The site's latest deploy run, waited for; a failed one is started again (up to `tries` runs)."""
+    for attempt in range(tries):
+        run = None
+        for _ in range(12):                           # a run appears a few seconds after a push
+            r = gh('run', 'list', '-R', full, '--limit', '1', '--json', 'databaseId,status,conclusion', check=False)
+            runs = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else []
+            if runs:
+                run = runs[0]
+                break
+            time.sleep(5)
+        if not run:
+            return False
+        if run['status'] != 'completed':
+            subprocess.run(['gh', 'run', 'watch', str(run['databaseId']), '-R', full, '--exit-status', '--interval', '15'],
+                           capture_output=True)
+            continue                                  # read its conclusion on the next pass (not a new try)
+        if run['conclusion'] == 'success':
+            return True
+        print('deploy failed, starting it again (%d of %d): %s' % (attempt + 1, tries, full), flush=True)
+        gh('workflow', 'run', 'deploy-pages.yml', '-R', full, '--ref', BRANCH, check=False)
+        time.sleep(10)
+    r = gh('run', 'list', '-R', full, '--limit', '1', '--json', 'conclusion', '--jq', '.[0].conclusion', check=False)
+    return r.stdout.strip() == 'success'
+
+
+def verify(sites):
+    """Every asset site deployed, and one file of every unit served whole with the cross-origin header."""
+    bad = []
+    for n in sites:
+        full = '%s/%s' % (OWNER, PREFIX + n)
+        if not deployed(full):
+            bad.append('site %s: its deploy has not succeeded' % n)
+    us = units()
+    for n, site in sites.items():
+        for u in site['units']:
+            rel = sorted(us[u])[len(us[u]) // 2]
+            url = '%s%s/%s' % (BASE_URL, n, rel)
+            try:
+                r = urllib.request.urlopen(urllib.request.Request(url, method='HEAD'), timeout=60)
+                ok = (r.status == 200 and int(r.headers['Content-Length']) == us[u][rel]
+                      and r.headers.get('Access-Control-Allow-Origin') == '*')
+            except Exception as e:
+                ok = False
+            if not ok:
+                bad.append('site %s, %s: %s is not served as built' % (n, u, url))
+    for b in bad:
+        print('NOT LIVE  ' + b)
+    if bad:
+        sys.exit('the asset sites are not all live: do NOT push the main site (%s) yet' % MAIN)
+    print('all %d asset sites are live (%d units checked): the main site may be pushed' % (
+        len(sites), sum(len(x['units']) for x in sites.values())))
+
+
 def enable_pages(full):
     """Pages on, deployed by GitHub Actions. Turned on while the repo is empty, GitHub's github-pages environment allows
     only `main` to deploy (2026-12-05, the monster viewer: 'Branch "master" is not allowed to deploy to github-pages
@@ -299,3 +364,5 @@ if __name__ == '__main__':
         stage(d)
     if cmd == 'push':
         push(d)
+    if cmd in ('push', 'verify'):
+        verify(d)

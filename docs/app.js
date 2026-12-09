@@ -90,7 +90,7 @@ const FACE_PARTS = { face: ['face', 'faceStyle'], brow: ['brow', 'browType'], ey
 const WEAPONS = await loadJson('weapons.json').catch(() => ({ classes: [], weapons: {}, models: {}, pieces: {}, forms: {} }));
 const SLOTS = DATA.slots;                            // helm, body, arm, wst, leg
 
-const MARGIN = 1.25;
+const MARGIN = 1.75;
 const viewport = document.getElementById('viewport');
 const stage = createStage(viewport, { margin: MARGIN });
 const { renderer, scene, camera, controls, world } = stage;
@@ -356,13 +356,24 @@ function mkOf(v){
   }
   return o;
 }
+// THE DEFAULT POSE (Raven, 2026-12-08: "make the default pose Motion 1"): the Pose list's first entry -- the first whole-body
+// motion of the hunter's first list (adapter.js poseOptions; co00_00 Motion 001) -- for a new or a Reset hunter. A saved
+// hunter keeps the pose it was saved with, Bind Pose included.
+const POSE_1 = (() => {
+  for (const p of (DATA.poses && DATA.poses.f) || []){
+    if (p.weapon !== undefined) continue;
+    const c = p.clips.find(adapter.wholeBody);
+    if (c) return { list: p.id, clip: c.clip };
+  }
+  return { list: '', clip: '' };
+})();
 const DEFAULTS = { g: 'f', type: 'all', helm: 0, body: 0, arm: 0, wst: 0, leg: 0, face: 0, hair: 0, cloth: 0,
                    brow: 0, eyes: 0, nose: 0, mouth: 0,
                    col: { skin: null, hair: null, eyeR: null, eyeL: null, mk1: null, mk2: null, mk3: null }, skinXY: null,
                    mk: [null, null, null],
                    lash: null,          // Eyelash Length 0 / 1 / 2; null = the creator's first preset's (lashNow)
                    pig: clone(PIG_DEFAULT), pigDev: [null, null, null, null, null],
-                   pose: { list: '', clip: '' },
+                   pose: POSE_1,
                    weapon: { cls: '', model: '', drawn: false, stance: '', attach: '' } };
 function pigRowOf(v){
   if (v && typeof v === 'object' && typeof v.on === 'boolean' && isHex(v.hex)) return { on: v.on, hex: v.hex.toLowerCase() };
