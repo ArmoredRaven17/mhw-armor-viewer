@@ -258,7 +258,12 @@ def push(sites):
         else:
             pages_on = enable_pages(full)
         print('pushing', full, '...', flush=True)
-        subprocess.run(['git', 'push', '-u', 'origin', BRANCH], cwd=root, check=True)
+        for attempt in range(1, 5):                   # a push of this size can time out (HTTP 408): try again
+            if subprocess.run(['git', 'push', '-u', 'origin', BRANCH], cwd=root).returncode == 0:
+                break
+            print('push failed (try %d of 4): %s' % (attempt, full), flush=True)
+        else:
+            sys.exit('could not push %s' % full)
         if not pages_on:                              # an empty repo may refuse Pages: turn it on now, then deploy
             if not enable_pages(full):
                 sys.exit('could not turn Pages on for %s' % full)
